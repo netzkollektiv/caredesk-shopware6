@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="https://raw.githubusercontent.com/shopware/platform/trunk/src/Core/System/SystemConfig/Schema/config.xsd">
+    <card>
+        <title>up2date</title>
+        <title lang="de-DE">up2date</title>
+        <input-field type="bool">
+            <name>enabled</name>
+            <label>Send reports</label>
+            <label lang="de-DE">Meldungen senden</label>
+            <defaultValue>true</defaultValue>
+        </input-field>
+        <input-field type="text">
+            <name>endpoint</name>
+            <label>API endpoint</label>
+            <label lang="de-DE">API-Endpunkt</label>
+            <placeholder>https://host/api/v1/reports</placeholder>
+        </input-field>
+        <input-field type="password">
+            <name>token</name>
+            <label>Project token</label>
+            <label lang="de-DE">Projekt-Token</label>
+        </input-field>
+    </card>
+</config>

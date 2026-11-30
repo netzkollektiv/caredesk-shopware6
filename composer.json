@@ -1,0 +1,23 @@
+{
+  "name": "up2date/shopware6-report",
+  "description": "Meldet Shopware-, PHP- und Paketversionen an up2date. Nur lesen und senden.",
+  "type": "shopware-platform-plugin",
+  "license": "proprietary",
+  "version": "1.0.0",
+  "require": {
+    "php": ">=8.2",
+    "shopware/core": "~6.5.0 || ~6.6.0 || ~6.7.0"
+  },
+  "extra": {
+    "shopware-plugin-class": "Up2Date\\Shopware6\\Up2Date",
+    "label": {
+      "de-DE": "up2date",
+      "en-GB": "up2date"
+    }
+  },
+  "autoload": {
+    "psr-4": {
+      "Up2Date\\Shopware6\\": "src/"
+    }
+  }
+}

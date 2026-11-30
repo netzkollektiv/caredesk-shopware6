@@ -1,0 +1,22 @@
+<?xml version="1.0" ?>
+<container xmlns="http://symfony.com/schema/dic/services"
+           xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+           xsi:schemaLocation="http://symfony.com/schema/dic/services http://symfony.com/schema/dic/services/services-1.0.xsd">
+    <services>
+        <service id="Up2Date\Shopware6\Service\Reporter">
+            <argument type="service" id="plugin.repository"/>
+            <argument type="service" id="Shopware\Core\System\SystemConfig\SystemConfigService"/>
+            <argument type="service" id="Doctrine\DBAL\Connection"/>
+            <argument>%kernel.project_dir%</argument>
+        </service>
+        <service id="Up2Date\Shopware6\Command\ReportCommand" autoconfigure="true">
+            <argument type="service" id="Up2Date\Shopware6\Service\Reporter"/>
+            <tag name="console.command"/>
+        </service>
+        <service id="Up2Date\Shopware6\ScheduledTask\ReportTaskHandler" autoconfigure="true">
+            <argument type="service" id="scheduled_task.repository"/>
+            <argument type="service" id="Up2Date\Shopware6\Service\Reporter"/>
+            <tag name="messenger.message_handler"/>
+        </service>
+    </services>
+</container>
