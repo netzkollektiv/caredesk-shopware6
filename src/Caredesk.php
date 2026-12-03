@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Up2Date\Shopware6;
+namespace Caredesk\Shopware6;
 
 use Shopware\Core\Framework\Context;
 use Shopware\Core\Framework\DataAbstractionLayer\EntityRepository;
@@ -12,9 +12,9 @@ use Shopware\Core\Framework\MessageQueue\ScheduledTask\ScheduledTaskDefinition;
 use Shopware\Core\Framework\Plugin;
 use Shopware\Core\Framework\Plugin\Context\ActivateContext;
 use Shopware\Core\Framework\Uuid\Uuid;
-use Up2Date\Shopware6\ScheduledTask\ReportTask;
+use Caredesk\Shopware6\ScheduledTask\ReportTask;
 
-class Up2Date extends Plugin
+class Caredesk extends Plugin
 {
     public function activate(ActivateContext $activateContext): void
     {

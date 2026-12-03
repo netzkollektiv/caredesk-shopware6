@@ -2,12 +2,12 @@
 
 declare(strict_types=1);
 
-namespace Up2Date\Shopware6\ScheduledTask;
+namespace Caredesk\Shopware6\ScheduledTask;
 
 use Shopware\Core\Framework\DataAbstractionLayer\EntityRepository;
 use Shopware\Core\Framework\MessageQueue\ScheduledTask\ScheduledTaskHandler;
 use Symfony\Component\Messenger\Attribute\AsMessageHandler;
-use Up2Date\Shopware6\Service\Reporter;
+use Caredesk\Shopware6\Service\Reporter;
 
 #[AsMessageHandler(handles: ReportTask::class)]
 class ReportTaskHandler extends ScheduledTaskHandler

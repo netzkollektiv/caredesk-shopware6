@@ -1,6 +1,6 @@
 {
-  "name": "up2date/shopware6-report",
-  "description": "Meldet Shopware-, PHP- und Paketversionen an up2date. Nur lesen und senden.",
+  "name": "caredesk/shopware6-report",
+  "description": "Meldet Shopware-, PHP- und Paketversionen an caredesk. Nur lesen und senden.",
   "type": "shopware-platform-plugin",
   "license": "proprietary",
   "version": "1.0.0",
@@ -9,15 +9,15 @@
     "shopware/core": "~6.5.0 || ~6.6.0 || ~6.7.0"
   },
   "extra": {
-    "shopware-plugin-class": "Up2Date\\Shopware6\\Up2Date",
+    "shopware-plugin-class": "Caredesk\\Shopware6\\Caredesk",
     "label": {
-      "de-DE": "up2date",
-      "en-GB": "up2date"
+      "de-DE": "caredesk",
+      "en-GB": "caredesk"
     }
   },
   "autoload": {
     "psr-4": {
-      "Up2Date\\Shopware6\\": "src/"
+      "Caredesk\\Shopware6\\": "src/"
     }
   }
 }

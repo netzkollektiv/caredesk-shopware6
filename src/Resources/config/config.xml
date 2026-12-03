@@ -2,8 +2,8 @@
 <config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
         xsi:noNamespaceSchemaLocation="https://raw.githubusercontent.com/shopware/platform/trunk/src/Core/System/SystemConfig/Schema/config.xsd">
     <card>
-        <title>up2date</title>
-        <title lang="de-DE">up2date</title>
+        <title>caredesk</title>
+        <title lang="de-DE">caredesk</title>
         <input-field type="bool">
             <name>enabled</name>
             <label>Send reports</label>

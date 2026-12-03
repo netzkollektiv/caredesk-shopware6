@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Up2Date\Shopware6\Service;
+namespace Caredesk\Shopware6\Service;
 
 use Composer\InstalledVersions;
 use Doctrine\DBAL\Connection;
@@ -24,11 +24,11 @@ class Reporter
 
     public function send(): string
     {
-        if (!$this->config->getBool('Up2Date.config.enabled')) {
+        if (!$this->config->getBool('Caredesk.config.enabled')) {
             return 'deaktiviert';
         }
-        $endpoint = trim((string) $this->config->get('Up2Date.config.endpoint'));
-        $token = trim((string) $this->config->get('Up2Date.config.token'));
+        $endpoint = trim((string) $this->config->get('Caredesk.config.endpoint'));
+        $token = trim((string) $this->config->get('Caredesk.config.token'));
         if ($endpoint === '' || $token === '') {
             throw new \RuntimeException('Endpunkt oder Token fehlt.');
         }
@@ -48,7 +48,7 @@ class Reporter
         $status = (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
         curl_close($handle);
         if ($response === false || $status < 200 || $status >= 300) {
-            throw new \RuntimeException('up2date antwortete mit ' . $status . ' ' . $response);
+            throw new \RuntimeException('caredesk antwortete mit ' . $status . ' ' . $response);
         }
         return (string) $response;
     }
@@ -72,7 +72,7 @@ class Reporter
             static fn (array $package): bool => !isset($pluginPackages[$package['package']])
         ));
 
-        return [
+        $report = [
             'system' => [
                 'type' => 'shopware6',
                 'version' => ltrim($version, 'v'),
@@ -85,6 +85,25 @@ class Reporter
             ]),
             'components' => array_merge($plugins, $libraries),
         ];
+        $domain = $this->domain();
+        if ($domain !== null) {
+            $report['domain'] = $domain;
+        }
+        return $report;
+    }
+
+    private function domain(): ?string
+    {
+        try {
+            $url = $this->connection->fetchOne('SELECT url FROM sales_channel_domain ORDER BY id ASC LIMIT 1');
+        } catch (\Throwable) {
+            return null;
+        }
+        if (!is_string($url) || $url === '') {
+            return null;
+        }
+        $host = parse_url($url, PHP_URL_HOST);
+        return is_string($host) && $host !== '' ? strtolower($host) : null;
     }
 
     /**
