@@ -82,6 +82,8 @@ class Reporter
                 'php' => PHP_VERSION,
                 'mysql' => $database['mysql'] ?? null,
                 'mariadb' => $database['mariadb'] ?? null,
+                'os' => $this->operatingSystem(),
+                'kernel' => $this->kernel(),
             ]),
             'components' => array_merge($plugins, $libraries),
         ];
@@ -154,6 +156,52 @@ class Reporter
             ];
         }
         return $components;
+    }
+
+    /**
+     * Distribution and version from /etc/os-release, e.g. "Ubuntu 22.04.4" or "Debian GNU/Linux 12.5".
+     * In a container this is the image, not the host. Null when nothing is readable.
+     */
+    private function operatingSystem(): ?string
+    {
+        $release = [];
+        if (@is_readable('/etc/os-release')) {
+            foreach ((array) @file('/etc/os-release', FILE_IGNORE_NEW_LINES) as $line) {
+                if (preg_match('/^([A-Z_]+)=(.*)$/', (string) $line, $match)) {
+                    $release[$match[1]] = trim($match[2], " \t\"'");
+                }
+            }
+        }
+        $name = isset($release['NAME']) ? $release['NAME'] : '';
+        if ($name !== '') {
+            $version = isset($release['VERSION_ID']) ? $release['VERSION_ID'] : '';
+            // VERSION carries the point release on Ubuntu ("22.04.4 LTS"), debian_version on Debian.
+            if (isset($release['VERSION']) && preg_match('/^\d+(\.\d+)+/', $release['VERSION'], $match)
+                && strpos($match[0], $version) === 0) {
+                $version = $match[0];
+            }
+            if (isset($release['ID']) && $release['ID'] === 'debian' && @is_readable('/etc/debian_version')) {
+                $point = trim((string) @file_get_contents('/etc/debian_version'));
+                if (preg_match('/^\d+(\.\d+)*$/', $point)) {
+                    $version = $point;
+                }
+            }
+            return substr(trim($name . ' ' . $version), 0, 80);
+        }
+        $family = defined('PHP_OS_FAMILY') ? PHP_OS_FAMILY : PHP_OS;
+        if ($family !== 'Linux' && function_exists('php_uname')) {
+            return substr(trim($family . ' ' . php_uname('r')), 0, 80);
+        }
+        return null;
+    }
+
+    private function kernel(): ?string
+    {
+        if (!function_exists('php_uname')) {
+            return null;
+        }
+        $release = trim((string) @php_uname('r'));
+        return $release === '' ? null : substr($release, 0, 80);
     }
 
     /**
