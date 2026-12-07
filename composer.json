@@ -3,7 +3,7 @@
   "description": "Meldet Shopware-, PHP- und Paketversionen an caredesk. Nur lesen und senden.",
   "type": "shopware-platform-plugin",
   "license": "proprietary",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "require": {
     "php": ">=8.2",
     "shopware/core": "~6.5.0 || ~6.6.0 || ~6.7.0"

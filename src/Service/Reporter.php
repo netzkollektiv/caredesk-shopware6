@@ -91,6 +91,10 @@ class Reporter
         if ($domain !== null) {
             $report['domain'] = $domain;
         }
+        $git = $this->gitState($this->projectDir);
+        if ($git !== null) {
+            $report['git'] = $git;
+        }
         return $report;
     }
 
@@ -156,6 +160,157 @@ class Reporter
             ];
         }
         return $components;
+    }
+
+    /**
+     * Git state of the installation, if it is a checkout: commit, branch, tag, commit date,
+     * uncommitted changes and the remote without credentials. Without a .git directory a
+     * REVISION file (Deployer, Capistrano) still gives the commit. Null when neither exists.
+     */
+    private function gitState($root)
+    {
+        $gitDir = null;
+        $workTree = null;
+        $dir = rtrim((string) $root, '/');
+        for ($depth = 0; $depth < 4 && $dir !== '' && $gitDir === null; $depth++) {
+            $candidate = $dir . '/.git';
+            if (@is_dir($candidate)) {
+                $gitDir = $candidate;
+                $workTree = $dir;
+            } elseif (@is_file($candidate)
+                && preg_match('/^gitdir:\s*(.+)$/m', (string) @file_get_contents($candidate), $match)) {
+                $target = trim($match[1]);
+                $gitDir = $target[0] === '/' ? $target : $dir . '/' . $target;
+                $workTree = $dir;
+            }
+            $parent = dirname($dir);
+            if ($parent === $dir) {
+                break;
+            }
+            $dir = $parent;
+        }
+        if ($gitDir === null) {
+            $revision = @is_readable($root . '/REVISION') ? trim((string) @file_get_contents($root . '/REVISION')) : '';
+            return preg_match('/^[0-9a-f]{7,40}$/i', $revision) ? ['commit' => strtolower($revision)] : null;
+        }
+
+        $state = [];
+        $head = trim((string) @file_get_contents($gitDir . '/HEAD'));
+        if (strpos($head, 'ref: ') === 0) {
+            $ref = substr($head, 5);
+            if (strpos($ref, 'refs/heads/') === 0) {
+                $state['branch'] = substr($ref, 11);
+            }
+            $commit = $this->gitRef($gitDir, $ref);
+        } else {
+            $commit = $head;
+        }
+        if (is_string($commit) && preg_match('/^[0-9a-f]{40}$/i', $commit)) {
+            $state['commit'] = strtolower($commit);
+        }
+
+        // The git binary adds what the files alone do not tell. Often missing on shop servers.
+        $log = $this->gitRun($workTree, ['log', '-1', '--format=%H%x09%cI']);
+        if ($log !== null && preg_match('/^([0-9a-f]{40})\t(\S+)/', $log, $match)) {
+            $state['commit'] = $match[1];
+            $state['committedAt'] = $match[2];
+        }
+        if (isset($state['commit'])) {
+            $tag = $this->gitRun($workTree, ['describe', '--tags', '--exact-match', 'HEAD']);
+            if ($tag !== null && $tag !== '') {
+                $state['tag'] = substr($tag, 0, 120);
+            }
+            $status = $this->gitRun($workTree, ['status', '--porcelain', '--untracked-files=no']);
+            if ($status !== null) {
+                $state['dirty'] = $status !== '';
+            }
+        }
+        $remote = $this->gitRemote($gitDir);
+        if ($remote !== null) {
+            $state['remote'] = $remote;
+        }
+        return isset($state['commit']) ? $state : null;
+    }
+
+    private function gitRef($gitDir, $ref)
+    {
+        // A worktree keeps its refs in the main repository named by commondir.
+        $common = @is_file($gitDir . '/commondir') ? trim((string) @file_get_contents($gitDir . '/commondir')) : '';
+        $dirs = [$gitDir];
+        if ($common !== '') {
+            $dirs[] = $common[0] === '/' ? $common : $gitDir . '/' . $common;
+        }
+        foreach ($dirs as $dir) {
+            if (@is_file($dir . '/' . $ref)) {
+                return trim((string) @file_get_contents($dir . '/' . $ref));
+            }
+            foreach ((array) @file($dir . '/packed-refs', FILE_IGNORE_NEW_LINES) as $line) {
+                $parts = explode(' ', (string) $line, 2);
+                if (count($parts) === 2 && $parts[1] === $ref) {
+                    return $parts[0];
+                }
+            }
+        }
+        return null;
+    }
+
+    private function gitRemote($gitDir)
+    {
+        $common = @is_file($gitDir . '/commondir') ? trim((string) @file_get_contents($gitDir . '/commondir')) : '';
+        $config = $common !== '' ? ($common[0] === '/' ? $common : $gitDir . '/' . $common) . '/config' : $gitDir . '/config';
+        $section = '';
+        foreach ((array) @file($config, FILE_IGNORE_NEW_LINES) as $line) {
+            $line = trim((string) $line);
+            if (preg_match('/^\[(.+)\]$/', $line, $match)) {
+                $section = $match[1];
+            } elseif ($section === 'remote "origin"' && preg_match('/^url\s*=\s*(.+)$/', $line, $match)) {
+                // Never pass on credentials embedded in https://user:token@host/... URLs.
+                $url = preg_replace('#^([a-z][a-z0-9+.-]*://)[^@/]+@#i', '$1', trim($match[1]));
+                return substr((string) $url, 0, 300);
+            }
+        }
+        return null;
+    }
+
+    /** Runs git with a 10 second limit; null when git is missing, disabled or fails. */
+    private function gitRun($workTree, array $args)
+    {
+        if (!function_exists('proc_open')) {
+            return null;
+        }
+        $command = 'git -c safe.directory=* -C ' . escapeshellarg($workTree);
+        foreach ($args as $arg) {
+            $command .= ' ' . escapeshellarg($arg);
+        }
+        $process = @proc_open($command, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        if (!is_resource($process)) {
+            return null;
+        }
+        stream_set_blocking($pipes[1], false);
+        stream_set_blocking($pipes[2], false);
+        $output = '';
+        $deadline = microtime(true) + 10;
+        while (true) {
+            $output .= (string) stream_get_contents($pipes[1]);
+            stream_get_contents($pipes[2]);
+            $status = proc_get_status($process);
+            if (!$status['running']) {
+                $output .= (string) stream_get_contents($pipes[1]);
+                break;
+            }
+            if (microtime(true) > $deadline) {
+                proc_terminate($process);
+                fclose($pipes[1]);
+                fclose($pipes[2]);
+                proc_close($process);
+                return null;
+            }
+            usleep(20000);
+        }
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        proc_close($process);
+        return $status['exitcode'] === 0 ? trim($output) : null;
     }
 
     /**
