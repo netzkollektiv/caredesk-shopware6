@@ -3,6 +3,17 @@
   "description": "Meldet Shopware-, PHP- und Paketversionen an caredesk. Nur lesen und senden.",
   "type": "shopware-platform-plugin",
   "license": "proprietary",
+  "homepage": "https://caredesk.de",
+  "authors": [
+    {
+      "name": "NETZKOLLEKTIV GmbH",
+      "homepage": "https://netzkollektiv.com"
+    }
+  ],
+  "support": {
+    "source": "https://github.com/netzkollektiv/caredesk-shopware6",
+    "issues": "https://github.com/netzkollektiv/caredesk-shopware6/issues"
+  },
   "version": "1.2.0",
   "require": {
     "php": ">=8.2",
