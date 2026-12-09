@@ -18,7 +18,11 @@ class Reporter
         private readonly EntityRepository $pluginRepository,
         private readonly SystemConfigService $config,
         private readonly Connection $connection,
-        private readonly string $projectDir
+        private readonly string $projectDir,
+        // Services of the Shopware security plugin (SwagPlatformSecurity), null when it is not active.
+        private readonly ?object $securityState = null,
+        private readonly ?object $securityStatus = null,
+        private readonly ?object $securityFeed = null
     ) {
     }
 
@@ -87,6 +91,10 @@ class Reporter
             ]),
             'components' => array_merge($plugins, $libraries),
         ];
+        $patches = $this->securityPatches();
+        if ($patches !== null) {
+            $report['patches'] = $patches;
+        }
         $domain = $this->domain();
         if ($domain !== null) {
             $report['domain'] = $domain;
@@ -96,6 +104,97 @@ class Reporter
             $report['git'] = $git;
         }
         return $report;
+    }
+
+    /**
+     * The fixes of the Shopware security plugin, reported like the Magento patches: every fix
+     * that applies to this Shopware version, applied when it is switched on. A fix the core
+     * already contains no longer applies, so it drops out of the list after a core update.
+     * When the plugin's own update check rates a newer release as critical (a core security
+     * release this shop lacks), that release counts as one open patch as well. A newer release
+     * without that only shows as the plugin's latest version.
+     * Null without the security plugin, so the report then carries no patch stand at all.
+     *
+     * @return list<array{id: string, applied: bool}>|null
+     */
+    private function securityPatches(): ?array
+    {
+        $state = $this->securityState;
+        if ($state === null || !method_exists($state, 'getAvailableFixes') || !method_exists($state, 'getActiveFixes')) {
+            return null;
+        }
+        try {
+            $active = $state->getActiveFixes();
+            $patches = [];
+            foreach ($state->getAvailableFixes() as $fix) {
+                if (!is_string($fix) || !method_exists($fix, 'getTicket')) {
+                    continue;
+                }
+                $id = (string) $fix::getTicket();
+                if ($id === '') {
+                    continue;
+                }
+                $patches[$id] = ['id' => $id, 'applied' => in_array($fix, $active, true)];
+            }
+        } catch (\Throwable) {
+            return null;
+        }
+        $critical = $this->criticalSecurityUpdate();
+        if ($critical !== null) {
+            $patches[$critical] = ['id' => $critical, 'applied' => false];
+        }
+        return array_values($patches);
+    }
+
+    /**
+     * "SwagPlatformSecurity 4.0.19 (Shopware 6.7.17.1)" when the plugin's update check is critical, else null.
+     */
+    private function criticalSecurityUpdate(): ?string
+    {
+        $provider = $this->securityStatus;
+        if ($provider === null || !method_exists($provider, 'getStatus')) {
+            return null;
+        }
+        try {
+            $status = $provider->getStatus();
+        } catch (\Throwable) {
+            return null;
+        }
+        $latest = $status->latestPluginVersion ?? null;
+        $core = $status->latestCoreSecurityRelease ?? null;
+        if (($status->level ?? 'none') !== 'critical' || !is_string($latest) || $latest === '') {
+            return null;
+        }
+        return 'SwagPlatformSecurity ' . $latest . (is_string($core) && $core !== '' ? ' (Shopware ' . $core . ')' : '');
+    }
+
+    /**
+     * The newest security plugin release in the installed major line (one line per Shopware minor),
+     * from the feed the plugin's own update check reads. Null when the feed is unavailable.
+     */
+    private function latestSecurityPlugin(string $installed): ?string
+    {
+        $feed = $this->securityFeed;
+        if ($feed === null || !method_exists($feed, 'getPluginReleases')) {
+            return null;
+        }
+        try {
+            $releases = $feed->getPluginReleases();
+        } catch (\Throwable) {
+            return null;
+        }
+        $line = explode('.', $installed)[0] . '.';
+        $latest = null;
+        foreach ($releases as $release) {
+            if (is_string($release) && str_starts_with($release, $line)
+                && ($latest === null || version_compare($release, $latest, '>'))) {
+                $latest = $release;
+            }
+        }
+        if ($latest === null) {
+            return null;
+        }
+        return version_compare($latest, $installed, '>') ? $latest : $installed;
     }
 
     private function domain(): ?string
@@ -113,7 +212,7 @@ class Reporter
     }
 
     /**
-     * @return list<array{kind: string, name: string, version: string, package: string|null, source: string, enabled: bool}>
+     * @return list<array{kind: string, name: string, version: string, package: string|null, source: string, enabled: bool, latest?: string}>
      */
     private function plugins(): array
     {
@@ -122,7 +221,7 @@ class Reporter
         /** @var PluginEntity $plugin */
         foreach ($result as $plugin) {
             $package = method_exists($plugin, 'getComposerName') ? $plugin->getComposerName() : null;
-            $components[] = [
+            $component = [
                 'kind' => 'module',
                 'name' => $plugin->getName(),
                 'version' => $plugin->getVersion() ?? '0.0.0',
@@ -130,6 +229,13 @@ class Reporter
                 'source' => 'composer',
                 'enabled' => $plugin->getActive(),
             ];
+            if ($plugin->getName() === 'SwagPlatformSecurity') {
+                $latest = $this->latestSecurityPlugin($component['version']);
+                if ($latest !== null) {
+                    $component['latest'] = $latest;
+                }
+            }
+            $components[] = $component;
         }
         return $components;
     }

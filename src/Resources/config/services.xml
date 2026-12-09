@@ -8,6 +8,9 @@
             <argument type="service" id="Shopware\Core\System\SystemConfig\SystemConfigService"/>
             <argument type="service" id="Doctrine\DBAL\Connection"/>
             <argument>%kernel.project_dir%</argument>
+            <argument type="service" id="Swag\Security\Components\State" on-invalid="null"/>
+            <argument type="service" id="Swag\Security\Components\SecurityUpdate\SecurityUpdateStatusProvider" on-invalid="null"/>
+            <argument type="service" id="Swag\Security\Components\SecurityUpdate\SecurityReleaseFeedLoader" on-invalid="null"/>
         </service>
         <service id="Caredesk\Shopware6\Command\ReportCommand" autoconfigure="true">
             <argument type="service" id="Caredesk\Shopware6\Service\Reporter"/>
