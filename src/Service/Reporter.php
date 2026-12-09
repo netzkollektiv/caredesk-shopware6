@@ -36,6 +36,7 @@ class Reporter
         if ($endpoint === '' || $token === '') {
             throw new \RuntimeException('Endpunkt oder Token fehlt.');
         }
+        $startedAt = time();
         $payload = json_encode($this->collect(), JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
         $handle = curl_init($endpoint);
         if ($handle === false) {
@@ -54,7 +55,32 @@ class Reporter
         if ($response === false || $status < 200 || $status >= 300) {
             throw new \RuntimeException('caredesk antwortete mit ' . $status . ' ' . $response);
         }
+        $this->rememberStart($startedAt);
         return (string) $response;
+    }
+
+    /**
+     * When the last successful report began collecting, as a Unix time. Kept under var/, which
+     * survives cache:clear, so queued deploy reports can tell whether one already covered them.
+     */
+    public function lastStartedAt(): ?int
+    {
+        $value = @file_get_contents($this->stateFile());
+        return is_string($value) && ctype_digit(trim($value)) ? (int) trim($value) : null;
+    }
+
+    private function rememberStart(int $startedAt): void
+    {
+        $file = $this->stateFile();
+        if (!is_dir(dirname($file))) {
+            @mkdir(dirname($file), 0775, true);
+        }
+        @file_put_contents($file, (string) $startedAt);
+    }
+
+    private function stateFile(): string
+    {
+        return $this->projectDir . '/var/caredesk/last-report';
     }
 
     /**
@@ -75,6 +101,7 @@ class Reporter
             $this->composerPackages(),
             static fn (array $package): bool => !isset($pluginPackages[$package['package']])
         ));
+        $components = $this->withInstallableVersions(array_merge($plugins, $libraries));
 
         $report = [
             'system' => [
@@ -89,7 +116,7 @@ class Reporter
                 'os' => $this->operatingSystem(),
                 'kernel' => $this->kernel(),
             ]),
-            'components' => array_merge($plugins, $libraries),
+            'components' => $components,
         ];
         $patches = $this->securityPatches();
         if ($patches !== null) {
@@ -195,6 +222,197 @@ class Reporter
             return null;
         }
         return version_compare($latest, $installed, '>') ? $latest : $installed;
+    }
+
+    /**
+     * Adds the version Composer would install to every package it manages, like the Magento
+     * plugin does. Path packages (custom/plugins, static plugins) and plugins outside Composer
+     * get none, so caredesk falls back to its own sources there. Packages come from the
+     * project's own repositories in their order, so a package from a VCS repository is never
+     * looked up at packages.shopware.com.
+     *
+     * @param list<array<string, mixed>> $components
+     * @return list<array<string, mixed>>
+     */
+    private function withInstallableVersions(array $components): array
+    {
+        $managed = $this->composerManaged();
+        if ($managed === []) {
+            return $components;
+        }
+        $updates = $this->installableUpdates();
+        if ($updates === null) {
+            return $components;
+        }
+        foreach ($components as &$component) {
+            $package = is_string($component['package'] ?? null) ? strtolower($component['package']) : null;
+            if ($package === null || !isset($managed[$package]) || isset($component['latest'])) {
+                continue;
+            }
+            $component['latest'] = $updates[$package] ?? ltrim((string) $component['version'], 'vV');
+        }
+        unset($component);
+        return $components;
+    }
+
+    /**
+     * Names of the installed Composer packages that come from a repository, not from a path.
+     *
+     * @return array<string, true>
+     */
+    private function composerManaged(): array
+    {
+        $path = $this->projectDir . '/vendor/composer/installed.json';
+        if (!is_file($path)) {
+            return [];
+        }
+        $decoded = json_decode((string) file_get_contents($path), true);
+        $managed = [];
+        foreach (is_array($decoded) && isset($decoded['packages']) ? $decoded['packages'] : [] as $package) {
+            if (!is_array($package) || !isset($package['name'])) {
+                continue;
+            }
+            $dist = is_array($package['dist'] ?? null) ? ($package['dist']['type'] ?? null) : null;
+            if ($dist === 'path') {
+                continue;
+            }
+            $managed[strtolower((string) $package['name'])] = true;
+        }
+        return $managed;
+    }
+
+    /**
+     * Versions this project's solver would install, keyed by package name. Packages missing
+     * from the map stay on the installed version. Null means Composer could not be asked.
+     *
+     * @return array<string, string>|null
+     */
+    private function installableUpdates(): ?array
+    {
+        return $this->solverUpdates() ?? $this->outdatedUpdates();
+    }
+
+    /**
+     * @return array<string, string>|null
+     */
+    private function solverUpdates(): ?array
+    {
+        $result = $this->composer('update --dry-run --no-interaction --no-ansi 2>&1');
+        if ($result === null || $result['exit'] !== 0) {
+            return null;
+        }
+        $output = $result['output'];
+        if (!str_contains($output, 'Lock file operations:') && !str_contains($output, 'Nothing to modify in lock file')) {
+            return null;
+        }
+        $versions = [];
+        foreach (preg_split('/\R/', $output) ?: [] as $line) {
+            if (preg_match('/^\s*-\s+Upgrading\s+(\S+)\s+\((.+)\s+=>\s+(.+)\)$/', $line, $match) !== 1) {
+                continue;
+            }
+            $target = ltrim(trim($match[3]), 'vV');
+            if ($target !== '') {
+                $versions[strtolower($match[1])] = $target;
+            }
+        }
+        return $versions;
+    }
+
+    /**
+     * Fallback when the solver cannot run, e.g. with an exactly pinned shopware/core whose
+     * dependencies are blocked by advisories. A newer major outside the installed version's
+     * caret is not an installable update.
+     *
+     * @return array<string, string>|null
+     */
+    private function outdatedUpdates(): ?array
+    {
+        $result = $this->composer('outdated --all --format=json --no-interaction --no-ansi --no-plugins 2>/dev/null');
+        if ($result === null || $result['exit'] !== 0) {
+            return null;
+        }
+        $jsonStart = strpos($result['output'], '{');
+        $decoded = json_decode($jsonStart === false ? '' : substr($result['output'], $jsonStart), true);
+        $rows = is_array($decoded) && isset($decoded['installed']) && is_array($decoded['installed']) ? $decoded['installed'] : null;
+        if ($rows === null) {
+            return null;
+        }
+        $versions = [];
+        foreach ($rows as $row) {
+            if (!is_array($row) || !isset($row['name'])) {
+                continue;
+            }
+            $status = (string) ($row['latest-status'] ?? '');
+            if ($status === 'up-to-date' || $status === 'update-possible' || $status === 'cooldown') {
+                continue;
+            }
+            $latest = isset($row['latest']) ? ltrim((string) $row['latest'], 'vV') : '';
+            if ($latest !== '' && $latest !== '[none matched]') {
+                $versions[strtolower((string) $row['name'])] = $latest;
+            }
+        }
+        return $versions;
+    }
+
+    /**
+     * Runs Composer in the project directory, at most three minutes.
+     *
+     * @return array{output: string, exit: int}|null
+     */
+    private function composer(string $arguments): ?array
+    {
+        $binary = $this->composerBinary();
+        if ($binary === null || !function_exists('proc_open')) {
+            return null;
+        }
+        $env = getenv();
+        // Cron and PHP-FPM often run without HOME, which Composer needs for its cache.
+        if (!isset($env['HOME']) && !isset($env['COMPOSER_HOME'])) {
+            $env['COMPOSER_HOME'] = sys_get_temp_dir() . '/caredesk-composer';
+        }
+        $process = @proc_open(escapeshellarg($binary) . ' ' . $arguments, [1 => ['pipe', 'w']], $pipes, $this->projectDir, $env);
+        if (!is_resource($process)) {
+            return null;
+        }
+        stream_set_blocking($pipes[1], false);
+        $output = '';
+        $started = time();
+        while (true) {
+            $output .= (string) stream_get_contents($pipes[1]);
+            $status = proc_get_status($process);
+            if (!$status['running']) {
+                break;
+            }
+            if (time() - $started > 180) {
+                proc_terminate($process);
+                fclose($pipes[1]);
+                proc_close($process);
+                return null;
+            }
+            usleep(200000);
+        }
+        $output .= (string) stream_get_contents($pipes[1]);
+        fclose($pipes[1]);
+        $exit = proc_close($process);
+        // proc_close() reports -1 once proc_get_status() has seen the exit; the status holds the code then.
+        return ['output' => $output, 'exit' => $exit === -1 ? (int) ($status['exitcode'] ?? -1) : $exit];
+    }
+
+    private function composerBinary(): ?string
+    {
+        $candidates = [$this->projectDir . '/composer.phar'];
+        foreach (explode(PATH_SEPARATOR, (string) getenv('PATH')) as $directory) {
+            if ($directory !== '') {
+                $candidates[] = rtrim($directory, '/') . '/composer';
+            }
+        }
+        array_push($candidates, '/usr/local/bin/composer', '/usr/bin/composer', '/opt/homebrew/bin/composer');
+        foreach ($candidates as $candidate) {
+            if (is_file($candidate) && is_executable($candidate)) {
+                return $candidate;
+            }
+        }
+        return null;
     }
 
     private function domain(): ?string

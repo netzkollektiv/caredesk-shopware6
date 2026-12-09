@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Caredesk\Shopware6\Subscriber;
 
+use Caredesk\Shopware6\MessageQueue\ReportMessage;
+use Caredesk\Shopware6\Service\Reporter;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Console\ConsoleEvents;
 use Symfony\Component\Console\Event\ConsoleTerminateEvent;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
-use Caredesk\Shopware6\Service\Reporter;
+use Symfony\Component\Messenger\MessageBusInterface;
 
 class DeploySubscriber implements EventSubscriberInterface
 {
@@ -23,9 +25,14 @@ class DeploySubscriber implements EventSubscriberInterface
         'plugin:refresh',
     ];
 
+    /**
+     * Reporter and logger stay first: right after a plugin update the old container still builds
+     * this subscriber with (Reporter, LoggerInterface), and the command must not fail then.
+     */
     public function __construct(
         private readonly Reporter $reporter,
-        private readonly LoggerInterface $logger
+        private readonly LoggerInterface $logger,
+        private readonly ?MessageBusInterface $bus = null
     ) {
     }
 
@@ -43,8 +50,13 @@ class DeploySubscriber implements EventSubscriberInterface
         if (!in_array($name, self::COMMANDS, true)) {
             return;
         }
+        // Only queued: the report runs Composer and waits for caredesk, which must not hold up the command.
         try {
-            $this->reporter->send();
+            if ($this->bus !== null) {
+                $this->bus->dispatch(new ReportMessage(time()));
+            } else {
+                $this->reporter->send();
+            }
         } catch (\Throwable $exception) {
             $this->logger->error('caredesk: ' . $exception->getMessage());
         }

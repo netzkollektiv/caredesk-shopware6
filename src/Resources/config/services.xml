@@ -19,10 +19,15 @@
         <service id="Caredesk\Shopware6\Subscriber\DeploySubscriber" autoconfigure="true">
             <argument type="service" id="Caredesk\Shopware6\Service\Reporter"/>
             <argument type="service" id="logger"/>
+            <argument type="service" id="messenger.default_bus"/>
             <tag name="kernel.event_subscriber"/>
         </service>
         <service id="Caredesk\Shopware6\ScheduledTask\ReportTaskHandler" autoconfigure="true">
             <argument type="service" id="scheduled_task.repository"/>
+            <argument type="service" id="Caredesk\Shopware6\Service\Reporter"/>
+            <tag name="messenger.message_handler"/>
+        </service>
+        <service id="Caredesk\Shopware6\MessageQueue\ReportMessageHandler">
             <argument type="service" id="Caredesk\Shopware6\Service\Reporter"/>
             <tag name="messenger.message_handler"/>
         </service>
