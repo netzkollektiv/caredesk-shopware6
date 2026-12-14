@@ -28,6 +28,7 @@
         <service id="Caredesk\Shopware6\ScheduledTask\ReportTaskHandler" autoconfigure="true">
             <argument type="service" id="scheduled_task.repository"/>
             <argument type="service" id="Caredesk\Shopware6\Service\Reporter"/>
+            <argument type="service" id="logger"/>
             <tag name="messenger.message_handler"/>
         </service>
         <service id="Caredesk\Shopware6\MessageQueue\ReportMessageHandler">
