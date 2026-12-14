@@ -22,6 +22,9 @@
             <argument type="service" id="messenger.default_bus"/>
             <tag name="kernel.event_subscriber"/>
         </service>
+        <service id="Caredesk\Shopware6\ScheduledTask\ReportTask">
+            <tag name="shopware.scheduled.task"/>
+        </service>
         <service id="Caredesk\Shopware6\ScheduledTask\ReportTaskHandler" autoconfigure="true">
             <argument type="service" id="scheduled_task.repository"/>
             <argument type="service" id="Caredesk\Shopware6\Service\Reporter"/>
